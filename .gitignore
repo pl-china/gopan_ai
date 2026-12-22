@@ -1,0 +1,20 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+.vscode
+# Virtual environments
+.venv
+
+# Local config and secrets
+.env
+.env.*
+!.env.example
+
+# Local vector storage and models
+*.db
+ai_model/
+.idea

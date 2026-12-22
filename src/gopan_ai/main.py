@@ -1,0 +1,36 @@
+import asyncio
+from contextlib import AsyncExitStack, asynccontextmanager
+
+from fastapi import FastAPI
+from prompt_shield import PromptScanner
+
+from gopan_ai.api.v1.router import v1_router
+from gopan_ai.core import milvus_client
+from gopan_ai.core.init_agent import init_agent, init_llm
+from gopan_ai.repositories.postgres import Postgres
+
+
+@asynccontextmanager
+async def lifespan(a: FastAPI):
+    async with AsyncExitStack() as stack:
+        async def init_milvus():
+            client = await milvus_client.init_milvus_client()
+            stack.push_async_callback(milvus_client.close_milvus_client, client)
+            return client
+
+        async with asyncio.TaskGroup() as tasks:
+            pg = tasks.create_task(stack.enter_async_context(Postgres.create_pool()))
+            milvus = tasks.create_task(init_milvus())
+            embedding = tasks.create_task(asyncio.to_thread(milvus_client.init_embedding))
+
+        a.state.pg_pool = pg.result()
+        a.state.milvus_client = milvus.result()
+        a.state.embedding = embedding.result()
+        a.state.prompt_scanner = PromptScanner(threshold="MEDIUM")
+        a.state.llm = init_llm()
+        a.state.agent = init_agent(a.state.llm)
+        yield
+
+
+app = FastAPI(lifespan=lifespan)
+app.include_router(v1_router, prefix="/gopan/ai", tags=["gopan"])
