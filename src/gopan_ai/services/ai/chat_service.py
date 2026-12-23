@@ -6,7 +6,6 @@ from prompt_shield import PromptScanner
 from asyncpg import Pool
 from gopan_ai.repositories.chat_repo import (
     ChatMessageRepository,
-    ChatSessionRepository,
     ChatSummaryRepository,
 )
 from langgraph.graph.state import CompiledStateGraph
@@ -59,16 +58,10 @@ class ChatService:
         llm: CompiledStateGraph,
         pg_pool: Pool,
         scanner: PromptScanner,
-        session_repo: ChatSessionRepository,
-        message_repo: ChatMessageRepository,
-        summary_repo: ChatSummaryRepository,
     ):
         self.llm_chat = llm
         self.pg_pool = pg_pool
         self.scanner = scanner
-        self.session_repo = session_repo
-        self.message_repo = message_repo
-        self.summary_repo = summary_repo
 
     def _safe_guard(self, chat_req: ChatReq) -> bool:
         result = self.scanner.scan(chat_req.message)
@@ -80,14 +73,20 @@ class ChatService:
         return True
 
 
-    def _rewrite_query(self, chat_req: ChatReq):
-        # query origin
-        # query summary
-        # query milvus
-        asyncio.gather()
-        return
-
-
+    async def _rewrite_query(self, chat_req: ChatReq):
+        histories, summaries, memories = await asyncio.gather(
+            self.query_history(chat_req.uid, chat_req.session_id, size=40),
+            self.query_summary(chat_req.uid, chat_req.session_id, size=5),
+            self.query_memory(chat_req.uid, chat_req.session_id, size=5),
+            return_exceptions=True,
+        )
+        if isinstance(histories, BaseException):
+            raise histories
+        if isinstance(summaries, BaseException):
+            raise summaries
+        if isinstance(memories, Exception):
+            memories = []
+        #对结果去重
 
 
     async def chat(self, chat_req: ChatReq) -> AsyncIterator[ChatResponse]:
@@ -99,14 +98,8 @@ class ChatService:
                 data="抱歉，您的请求未通过安全检查，请尝试重新表述您的问题。",
             )
             return
-        # query history
-        history = self.message_repo.query_history(
-            chat_req.uid,
-            chat_req.session_id,
-            20
-        )
-        # modify query
-        self._rewrite_query(chat_req)
+        #问题重写
+        await self._rewrite_query(chat_req)
         # 查询调用rag获取数据
         # 组装提示词
         query = ""
@@ -140,6 +133,16 @@ class ChatService:
                             type="usage",
                             data=message_chunk.usage_metadata,
                         )
+
+    async def query_history(self, uid, session_id, size):
+        return await ChatMessageRepository(self.pg_pool).query_history(uid, session_id, size)
+
+
+    async def query_summary(self, uid, session_id, size):
+        return await ChatSummaryRepository(self.pg_pool).query_summary(uid, session_id, size)
+
+    async def query_memory(self, uid, session_id, size):
+        pass
 
 
 

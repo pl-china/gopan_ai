@@ -6,11 +6,11 @@ from gopan_ai.models.chat_entities import ChatMessage, ChatSession, ChatSummary
 
 
 class ChatSessionRepository:
-    def __init__(self, conn: Connection | Pool):
-        self._conn = conn
+    def __init__(self, db: Connection | Pool):
+        self._db = db
 
     async def insert(self, session: ChatSession) -> UUID:
-        return await self._conn.fetchval(
+        return await self._db.fetchval(
             """
             INSERT INTO chat_session (id, user_id, title, status, created_at, 
             updated_at)
@@ -23,11 +23,11 @@ class ChatSessionRepository:
 
 
 class ChatMessageRepository:
-    def __init__(self, conn: Connection | Pool):
-        self._conn = conn
+    def __init__(self, db: Connection | Pool):
+        self._db = db
 
     async def insert(self, message: ChatMessage) -> UUID:
-        return await self._conn.fetchval(
+        return await self._db.fetchval(
             """
             INSERT INTO chat_message (
                 id, user_id, session_id, role, content, summary_id, token_count, 
@@ -42,7 +42,7 @@ class ChatMessageRepository:
         )
 
     async def query_history(self, uid: str, session_id: str, count=20) -> list[ChatMessage]:
-        rows = await self._conn.fetch(
+        rows = await self._db.fetch(
             "select * from chat_message where user_id=$1 and session_id=$2 order by "
             "created_at desc,id desc limit $3",
             uid,
@@ -54,11 +54,11 @@ class ChatMessageRepository:
 
 
 class ChatSummaryRepository:
-    def __init__(self, conn: Connection | Pool):
-        self._conn = conn
+    def __init__(self, db: Connection | Pool):
+        self._db = db
 
     async def insert(self, summary: ChatSummary) -> UUID:
-        return await self._conn.fetchval(
+        return await self._db.fetchval(
             """
             INSERT INTO chat_summary (
                 id, user_id, session_id, content, status, original_tokens,
@@ -71,3 +71,12 @@ class ChatSummaryRepository:
             summary.status, summary.original_tokens, summary.summary_tokens,
             summary.created_at, summary.updated_at,
         )
+    async def query_summary(self, uid: str, session_id: str, count=20) -> list[ChatSummary]:
+        rows = await self._db.fetch(
+            "select * from chat_summary where user_id=$1 and session_id=$2 order by "
+            "created_at desc,id desc limit $3",
+            uid,
+            session_id,
+            count
+        )
+        return [ChatSummary(**row) for row in rows]
