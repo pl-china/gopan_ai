@@ -8,7 +8,7 @@ from langchain_community.document_loaders import (
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from charset_normalizer import from_path
 from pymilvus import AsyncMilvusClient
-from sentence_transformers import SentenceTransformer
+from gopan_ai.services.rag.vector_service import VectorService
 import hashlib
 import re
 from gopan_ai.models.files import FileReq
@@ -37,10 +37,10 @@ SEPARATORS = [
 class FileService:
     def __init__(
         self,
-        model: SentenceTransformer,
+        vector_service: VectorService,
         vector_client: AsyncMilvusClient,
     ) -> None:
-        self.model = model
+        self.vector_service = vector_service
         self.vector_client = vector_client
         pass
 
@@ -76,7 +76,7 @@ class FileService:
         parts = splitter.split_text(self.clean_text(text))
         data: list[dict] = []
         for index, part in enumerate(parts, start=start_index + 1):
-            vector = self.model.encode_document(part).astype("float32", copy=False)
+            vector = self.vector_service.encode_document(part)
             data.append(
                 {
                     "contentid_uid": f"{file_req.content_id}_{file_req.uid}_{index}",
@@ -153,7 +153,7 @@ class FileService:
 
 
     def search_document(self, uid:str,query: str):
-        vector = self.model.encode_query(query).astype("float32", copy=False)
+        vector = self.vector_service.encode_query(query)
         res = self.vector_client.search(
             collection_name=COLLECTION_NAME,
             filter=f"uid = '{uid}'",

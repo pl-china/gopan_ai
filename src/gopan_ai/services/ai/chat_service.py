@@ -4,6 +4,9 @@ from concurrent.futures import ThreadPoolExecutor
 
 from prompt_shield import PromptScanner
 from asyncpg import Pool
+
+from gopan_ai.models.chat_entities import ChatSummary
+from gopan_ai.services.rag.vector_service import VectorService
 from gopan_ai.repositories.chat_repo import (
     ChatMessageRepository,
     ChatSummaryRepository,
@@ -58,10 +61,12 @@ class ChatService:
         llm: CompiledStateGraph,
         pg_pool: Pool,
         scanner: PromptScanner,
+        vector_service: VectorService,
     ):
         self.llm_chat = llm
         self.pg_pool = pg_pool
         self.scanner = scanner
+        self.vector_service = vector_service
 
     def _safe_guard(self, chat_req: ChatReq) -> bool:
         result = self.scanner.scan(chat_req.message)
@@ -74,19 +79,29 @@ class ChatService:
 
 
     async def _rewrite_query(self, chat_req: ChatReq):
-        histories, summaries, memories = await asyncio.gather(
-            self.query_history(chat_req.uid, chat_req.session_id, size=40),
-            self.query_summary(chat_req.uid, chat_req.session_id, size=5),
-            self.query_memory(chat_req.uid, chat_req.session_id, size=5),
+        uid = chat_req.uid
+        session_id = chat_req.session_id
+        histories, summaries, vector = await asyncio.gather(
+            self.query_history(uid, session_id, size=40),
+            self.query_summary(uid, session_id, size=5),
+            asyncio.to_thread(self.vector_service.encode_query,chat_req.message),
             return_exceptions=True,
         )
+        memories ,summaries_milvus= await asyncio.gather(
+            self.query_memory(uid,  vector, size=5),
+            self.query_summary_milvus(uid, session_id, vector, size=3),
+            return_exceptions=True,)
         if isinstance(histories, BaseException):
             raise histories
         if isinstance(summaries, BaseException):
             raise summaries
         if isinstance(memories, Exception):
             memories = []
+        if isinstance(summaries_milvus, Exception):
+            summaries_milvus = []
         #对结果去重
+
+
 
 
     async def chat(self, chat_req: ChatReq) -> AsyncIterator[ChatResponse]:
@@ -138,10 +153,13 @@ class ChatService:
         return await ChatMessageRepository(self.pg_pool).query_history(uid, session_id, size)
 
 
-    async def query_summary(self, uid, session_id, size):
+    async def query_summary(self, uid, session_id, size)->list[ChatSummary]:
         return await ChatSummaryRepository(self.pg_pool).query_summary(uid, session_id, size)
 
-    async def query_memory(self, uid, session_id, size):
+    async def query_memory(self, uid, vector, size):
+        pass
+
+    async def query_summary_milvus(self,uid, session_id,vector, size)->list[ChatSummary]:
         pass
 
 

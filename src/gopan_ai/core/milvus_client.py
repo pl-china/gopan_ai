@@ -46,14 +46,13 @@ async def _init_gopan_collection(client: AsyncMilvusClient) -> None:
 async def _init_memery_collection(client: AsyncMilvusClient) -> None:
     name = MEMERY_COLLECTION_NAME
     if not await client.has_collection(name):
-        schema = AsyncMilvusClient.create_schema(auto_id=False, enable_dynamic_field=True)
-        schema.add_field("id", DataType.VARCHAR, max_length=120, is_primary=True)
+        schema = AsyncMilvusClient.create_schema(auto_id=False, enable_dynamic_field=False)
+        schema.add_field("id", DataType.VARCHAR, max_length=36, is_primary=True)
         schema.add_field("vector", DataType.FLOAT_VECTOR, dim=EMBEDDING_DIM)
-        schema.add_field("text", DataType.VARCHAR, max_length=65535)
-        schema.add_field("uid", DataType.VARCHAR, max_length=100, is_partition_key=True)
+        schema.add_field("uid", DataType.VARCHAR, max_length=50, is_partition_key=True)
         schema.add_field("created_at", DataType.INT64)
         schema.add_field("confidence", DataType.FLOAT)
-        schema.add_field("status", DataType.VARCHAR, max_length=100)
+        schema.add_field("importance", DataType.FLOAT)
         schema.add_field("category", DataType.VARCHAR, max_length=100)
         await client.create_collection(name, schema=schema)
 
@@ -61,7 +60,7 @@ async def _init_memery_collection(client: AsyncMilvusClient) -> None:
         "vector": {"index_type": "AUTOINDEX", "metric_type": "COSINE"},
         "uid": {"index_type": "INVERTED"},
         "created_at": {"index_type": "STL_SORT"},
-        "status": {"index_type": "INVERTED"},
+        "confidence": {"index_type": "STL_SORT"},
         "category": {"index_type": "INVERTED"},
     }
     for field_name, config in index_fields.items():
