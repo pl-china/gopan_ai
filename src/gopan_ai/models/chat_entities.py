@@ -1,6 +1,16 @@
-from pydantic import UUID7, BaseModel
+from typing import Any
+
+from numpy.typing import NDArray
+from pydantic import UUID7, BaseModel, ConfigDict
 
 
+class ChatReq(BaseModel):
+    session_id:str
+    uid:str
+    message:str
+class ChatResponse(BaseModel):
+    type:str
+    data:Any=None
 class ChatSession(BaseModel):
     id: UUID7
     user_id: str
@@ -48,3 +58,18 @@ class UserMemory(BaseModel):
     updated_at: int | None = None  # 更新时间，毫秒时间戳，仅 PostgreSQL 保存
     last_confirmed_at: int | None = None  # 最后确认时间，毫秒时间戳，None 表示暂无确认记录
     similarity: float | None = None  # Milvus 检索相似度，不持久化
+
+class ChatContext(BaseModel):
+    """一次聊天请求的上下文，供问题改写、检索和回答复用。"""
+
+    model_config = ConfigDict(arbitrary_types_allowed=True)
+
+    request: ChatReq
+    vector: NDArray[np.float32] | None = None
+    histories: list[ChatMessage] = []
+    summaries: list[ChatSummary] = []
+    related_summaries: list[ChatSummary] = []
+    merged_summaries: list[ChatSummary] = []
+    memories: list[str] = []
+    documents: list[str] = []
+    rewritten_query: str | None = None

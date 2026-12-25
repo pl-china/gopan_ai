@@ -5,8 +5,8 @@ from concurrent.futures import ThreadPoolExecutor
 from prompt_shield import PromptScanner
 from asyncpg import Pool
 
-from gopan_ai.models.chat_context import ChatContext
-from gopan_ai.models.chat_entities import ChatSummary, UserMemory
+
+from gopan_ai.models.chat_entities import ChatSummary, UserMemory,ChatContext
 from gopan_ai.services.rag.vector_service import VectorService
 from gopan_ai.repositories.chat_repo import (
     ChatMessageRepository,
@@ -18,7 +18,7 @@ from langchain_core.messages import (
     AIMessage,
     AIMessageChunk,
 )
-from gopan_ai.models.chat import ChatReq, ChatResponse
+from gopan_ai.models.chat_entities import ChatReq, ChatResponse
 from gopan_ai.constants import DOCUMENT, MEMORY, PROMPT_TEMPLATE, SUMMARY
 
 

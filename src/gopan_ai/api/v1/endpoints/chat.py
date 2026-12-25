@@ -4,7 +4,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends
 from fastapi.sse import EventSourceResponse
 
-from gopan_ai.models.chat import ChatReq, ChatResponse
+from gopan_ai.models.chat_entities import ChatReq, ChatResponse
 from gopan_ai.services.ai.chat_service import ChatService
 from gopan_ai.services.dependencies.file_dependency import get_chat_service
 
