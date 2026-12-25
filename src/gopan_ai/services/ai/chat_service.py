@@ -153,5 +153,5 @@ class ChatService:
     async def query_summary_milvus(self, uid, session_id, vector, size) -> list[ChatSummary]:
         return []
 
-    def query_global_memory(self, uid, size):
+    async def query_global_memory(self, uid, size):
         pass
