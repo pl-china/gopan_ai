@@ -6,7 +6,7 @@ from gopan_ai.services.rag.vector_service import VectorService
 
 
 def get_vector_service(req: Request) -> VectorService:
-    return VectorService(req.app.state.embedding)
+    return VectorService(req.app.state.embedding,req.app.state.milvus_client)
 
 
 def get_file_service(

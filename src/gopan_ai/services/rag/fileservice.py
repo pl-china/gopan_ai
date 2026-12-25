@@ -13,25 +13,8 @@ import hashlib
 import re
 from gopan_ai.models.files import FileReq
 
-path = ""
-COLLECTION_NAME = "gopan_collection"
-BLOCK_SIZE = 16384
-SEPARATORS = [
-    "\n\n",
-    "\n",
-    "。",
-    "！",
-    "？",
-    ".",
-    "!",
-    "?",
-    "；",
-    ";",
-    "，",
-    ",",
-    " ",
-    "",
-]
+from gopan_ai.constants import BLOCK_SIZE, COLLECTION_NAME, SEPARATORS
+
 
 
 class FileService:
@@ -44,7 +27,7 @@ class FileService:
         self.vector_client = vector_client
         pass
 
-    async def addFileToVectorDatabase(self, file_req: FileReq):
+    async def add_file_to_vector_database(self, file_req: FileReq):
         await self.load_document(file_req)
         return
 
@@ -56,10 +39,12 @@ class FileService:
 
     def clean_text(self, text: str) -> str:
         text = text.replace("\r\n", "\n").replace("\r", "\n")
-        text = re.sub(r"\n{2,}", "\n", text)
-        text = "\n".join(line.strip() for line in text.split("\n"))
+        text = text.replace("\u3000", " ").replace("\u00a0", " ")
+        text = text.replace("\u200b", "").replace("\ufeff", "")
 
-        return text.strip()
+        # 只清理行尾空白，保留首行及后续各行的代码缩进。
+        text = "\n".join(line.rstrip() for line in text.split("\n"))
+        return re.sub(r"\n{3,}", "\n\n", text).strip("\n")
 
     async def milvus_upsert_batch(self, data: list[dict]):
         if not data:
@@ -152,14 +137,14 @@ class FileService:
                     print(doc)
 
 
-    def search_document(self, uid:str,query: str):
+    async  def search_document(self, uid:str,query: str):
         vector = self.vector_service.encode_query(query)
-        res = self.vector_client.search(
+        res = await self.vector_client.search(
             collection_name=COLLECTION_NAME,
-            filter=f"uid = '{uid}'",
+            filter=f"uid == '{uid}'",
             limit=50,
             data=[vector],
-            output_fields=["contentid_uid", "text", "uid"],
+            output_fields=[  "text", "uid"],
         )
         print(res[0])
     def clean_document(self, uid:str,data: list[str]):

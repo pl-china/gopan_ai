@@ -1,14 +1,10 @@
-import os
-
 from langchain.agents import create_agent
 from langchain.chat_models import init_chat_model
 from langchain.messages import SystemMessage
 from langchain_core.language_models import BaseChatModel
 from langgraph.graph.state import CompiledStateGraph
 
-MODEL = os.getenv("MODEL")
-MODEL_KEY = os.getenv("API_KEY")
-BASE_URL = os.getenv("BASE_URL")
+from gopan_ai.constants import BASE_URL, MODEL, MODEL_KEY
 
 
 def init_llm() -> BaseChatModel:

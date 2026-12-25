@@ -32,3 +32,19 @@ class ChatSummary(BaseModel):
     summary_tokens: int = 0  # 压缩后摘要正文的 Token 数，0 表示尚未统计或无内容
     created_at: int
     updated_at: int
+
+
+class UserMemory(BaseModel):
+    id: UUID7
+    user_id: str
+    content: str | None = None  # 记忆正文，仅 PostgreSQL 保存
+
+    category: str # global_instruction 全局指令，instruction 场景指令，profile 用户画像， preference 偏好与习惯，fact 长期事实
+    confidence: float  # 可信度，0.1～1.0，共 10 档
+    importance: float  # 重要性，0.1～1.0，共 10 档
+    status: int = 0  # 0 正常，1 失效，2 逻辑删除
+    vector_status: int = 0  # 0 待同步，1 已同步
+    created_at: int  # 创建时间，毫秒时间戳
+    updated_at: int | None = None  # 更新时间，毫秒时间戳，仅 PostgreSQL 保存
+    last_confirmed_at: int | None = None  # 最后确认时间，毫秒时间戳，None 表示暂无确认记录
+    similarity: float | None = None  # Milvus 检索相似度，不持久化

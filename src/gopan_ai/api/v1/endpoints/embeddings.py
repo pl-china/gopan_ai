@@ -10,8 +10,12 @@ FileServiceDep = Annotated[FileService, Depends(get_file_service)]
 
 
 @router.post("/fileembedding")
-async def addFileToVectorDatabase(file_service: FileServiceDep, file_req: FileReq):
-    await file_service.addFileToVectorDatabase(file_req=file_req)
+async def add_file(file_service: FileServiceDep, file_req: FileReq):
+    await file_service.add_file_to_vector_database(file_req=file_req)
     return {"message": "hello"}
 
 
+@router.post("/testsearch")
+async def testsearch(file_service: FileServiceDep, uid: str,query: str):
+    await file_service.search_document(uid,query)
+    return {"message": "hello"}

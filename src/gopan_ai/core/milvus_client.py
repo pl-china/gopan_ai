@@ -3,10 +3,12 @@ from sentence_transformers import SentenceTransformer
 import asyncio
 import os
 
-COLLECTION_NAME = "gopan_collection"
-MEMERY_COLLECTION_NAME = "memery_collection"
-CHAT_SUMMARY_COLLECTION_NAME = "chat_summary_collection"
-EMBEDDING_DIM = 768
+from gopan_ai.constants import (
+    CHAT_SUMMARY_COLLECTION_NAME,
+    COLLECTION_NAME,
+    EMBEDDING_DIM,
+    MEMERY_COLLECTION_NAME,
+)
 
 
 def init_embedding() -> SentenceTransformer:
@@ -49,7 +51,7 @@ async def _init_memery_collection(client: AsyncMilvusClient) -> None:
         schema = AsyncMilvusClient.create_schema(auto_id=False, enable_dynamic_field=False)
         schema.add_field("id", DataType.VARCHAR, max_length=36, is_primary=True)
         schema.add_field("vector", DataType.FLOAT_VECTOR, dim=EMBEDDING_DIM)
-        schema.add_field("uid", DataType.VARCHAR, max_length=50, is_partition_key=True)
+        schema.add_field("user_id", DataType.VARCHAR, max_length=50, is_partition_key=True)
         schema.add_field("created_at", DataType.INT64)
         schema.add_field("confidence", DataType.FLOAT)
         schema.add_field("importance", DataType.FLOAT)
@@ -58,7 +60,7 @@ async def _init_memery_collection(client: AsyncMilvusClient) -> None:
 
     index_fields = {
         "vector": {"index_type": "AUTOINDEX", "metric_type": "COSINE"},
-        "uid": {"index_type": "INVERTED"},
+        "user_id": {"index_type": "INVERTED"},
         "created_at": {"index_type": "STL_SORT"},
         "confidence": {"index_type": "STL_SORT"},
         "category": {"index_type": "INVERTED"},
