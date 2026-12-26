@@ -11,6 +11,7 @@ from gopan_ai.services.rag.vector_service import VectorService
 from gopan_ai.repositories.chat_repo import (
     ChatMessageRepository,
     ChatSummaryRepository,
+    UserMemoryRepository
 )
 from langgraph.graph.state import CompiledStateGraph
 from langchain_core.messages import (
@@ -82,7 +83,7 @@ class ChatService:
         context.histories, context.summaries, _ = await asyncio.gather(
             self.query_history(uid, session_id, size=40),
             self.query_summary(uid, session_id, size=5),
-            self.query_global_memory(uid,size=10),
+            self.query_global_memory(uid,size=30),
             self._load_vector_context(context),
         )
         context.histories.reverse()
@@ -151,7 +152,8 @@ class ChatService:
 
 
     async def query_summary_milvus(self, uid, session_id, vector, size) -> list[ChatSummary]:
-        return []
+        return await self.vector_service.query_summary(uid, session_id, vector, size)
 
     async def query_global_memory(self, uid, size):
+        await UserMemoryRepository(self.pg_pool).query_memory(uid,["global_instruction"],size)
         pass

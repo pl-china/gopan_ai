@@ -1,5 +1,6 @@
 from typing import Any
 
+import numpy
 from numpy.typing import NDArray
 from pydantic import UUID7, BaseModel, ConfigDict
 
@@ -24,7 +25,7 @@ class ChatMessage(BaseModel):
     id: UUID7
     user_id: str
     session_id: UUID7
-    role: str  # user 用户，assistant 助手，system 系统，tool 工具调用结果
+    role_type: str  # user 用户，assistant 助手，system 系统，tool 工具调用结果
     content: str
     summary_id: UUID7 | None = None  # None 表示未压缩，非空值为压缩后的摘要 ID
     token_count: int = 0  # 消息正文的 Token 数，0 表示尚未统计或无内容
@@ -65,7 +66,7 @@ class ChatContext(BaseModel):
     model_config = ConfigDict(arbitrary_types_allowed=True)
 
     request: ChatReq
-    vector: NDArray[np.float32] | None = None
+    vector: NDArray[numpy.float32] | None = None
     histories: list[ChatMessage] = []
     summaries: list[ChatSummary] = []
     related_summaries: list[ChatSummary] = []

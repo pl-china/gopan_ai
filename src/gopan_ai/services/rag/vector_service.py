@@ -1,8 +1,8 @@
 from pymilvus import AsyncMilvusClient
 from sentence_transformers import SentenceTransformer
 
-from gopan_ai.constants import MEMERY_COLLECTION_NAME
-from gopan_ai.models.chat_entities import UserMemory
+from gopan_ai.constants import MEMERY_COLLECTION_NAME, CHAT_SUMMARY_COLLECTION_NAME
+from gopan_ai.models.chat_entities import UserMemory, ChatSummary
 
 
 class VectorService:
@@ -37,3 +37,18 @@ class VectorService:
             ],
         )
         return [UserMemory (id=rs["id"],similarity=rs["distance"],**rs["entity"]) for rs in result[0]]
+
+    async def query_summary(self,uid,session_id,vector,size)->list[ChatSummary]:
+        result = await self.vector_client.search(
+            collection_name=CHAT_SUMMARY_COLLECTION_NAME,
+            filter="user_id=={uid} and session_id=={session_id}",
+            filter_params={"uid": uid, "session_id": session_id},
+            limit=size,
+            data=[vector],
+            output_fields=[
+                "user_id",
+                "session_id",
+                "created_at",
+            ],
+        )
+        return [ChatSummary(id=rs["id"],**rs["entity"]) for rs in result[0]]
