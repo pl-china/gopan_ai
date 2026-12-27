@@ -60,6 +60,12 @@ class UserMemory(BaseModel):
     last_confirmed_at: int | None = None  # 最后确认时间，毫秒时间戳，None 表示暂无确认记录
     similarity: float | None = None  # Milvus 检索相似度，不持久化
 
+class RewriteResult(BaseModel):
+    need_clarification: bool
+    rewritten_query: str | None
+    clarification_question: str | None
+
+
 class ChatContext(BaseModel):
     """一次聊天请求的上下文，供问题改写、检索和回答复用。"""
 
@@ -68,9 +74,10 @@ class ChatContext(BaseModel):
     request: ChatReq
     vector: NDArray[numpy.float32] | None = None
     histories: list[ChatMessage] = []
-    summaries: list[ChatSummary] = []
     related_summaries: list[ChatSummary] = []
-    merged_summaries: list[ChatSummary] = []
-    memories: list[str] = []
+    recent_summaries: list[ChatSummary] = []
+    global_instructions: list[UserMemory] = []
+    instructions: list[UserMemory] = []
+    ordinary_memories: list[UserMemory] = []
     documents: list[str] = []
     rewritten_query: str | None = None

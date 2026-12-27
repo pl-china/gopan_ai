@@ -92,5 +92,5 @@ class UserMemoryRepository:
             f"${index}" for index in range(3, 3 + len(categories))
         )
         rows=await self._db.fetch(f"select * from gopan_core.user_memory where user_id=$1 and category in ({placeholders})  order by updated_at desc limit $2"
-            ,uid,*categories,size)
+            ,uid,size,*categories,)
         return [UserMemory(**row) for row in rows]

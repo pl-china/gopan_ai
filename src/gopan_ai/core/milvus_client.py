@@ -53,9 +53,11 @@ async def _init_memery_collection(client: AsyncMilvusClient) -> None:
         schema.add_field("vector", DataType.FLOAT_VECTOR, dim=EMBEDDING_DIM)
         schema.add_field("user_id", DataType.VARCHAR, max_length=50, is_partition_key=True)
         schema.add_field("created_at", DataType.INT64)
+        schema.add_field("updated_at", DataType.INT64)
         schema.add_field("confidence", DataType.FLOAT)
         schema.add_field("importance", DataType.FLOAT)
         schema.add_field("category", DataType.VARCHAR, max_length=100)
+        schema.add_field("content", DataType.VARCHAR, max_length=65535)
         await client.create_collection(name, schema=schema)
 
     index_fields = {
@@ -82,7 +84,9 @@ async def _init_chat_summary_collection(client: AsyncMilvusClient) -> None:
         schema.add_field("user_id", DataType.VARCHAR, max_length=50, is_partition_key=True)
         schema.add_field("session_id", DataType.VARCHAR, max_length=36)
         schema.add_field("vector", DataType.FLOAT_VECTOR, dim=EMBEDDING_DIM)
+        schema.add_field("content", DataType.VARCHAR, max_length=65535)
         schema.add_field("created_at", DataType.INT64)
+        schema.add_field("updated_at", DataType.INT64)
         await client.create_collection(name, schema=schema)
 
     index_fields = {
@@ -90,6 +94,7 @@ async def _init_chat_summary_collection(client: AsyncMilvusClient) -> None:
         "user_id": {"index_type": "INVERTED"},
         "session_id": {"index_type": "INVERTED"},
         "created_at": {"index_type": "STL_SORT"},
+        "updated_at": {"index_type": "STL_SORT"},
     }
     for field_name, config in index_fields.items():
         if await client.list_indexes(name, field_name=field_name):

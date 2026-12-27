@@ -34,6 +34,8 @@ class VectorService:
                 "confidence",
                 "importance",
                 "created_at",
+                "updated_at",
+                "content",
             ],
         )
         return [UserMemory (id=rs["id"],similarity=rs["distance"],**rs["entity"]) for rs in result[0]]
@@ -48,7 +50,9 @@ class VectorService:
             output_fields=[
                 "user_id",
                 "session_id",
+                "content",
                 "created_at",
+                "updated_at",
             ],
         )
         return [ChatSummary(id=rs["id"],**rs["entity"]) for rs in result[0]]

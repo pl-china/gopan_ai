@@ -57,7 +57,7 @@ class ChatService:
             vector = await asyncio.to_thread(
                 self.vector_service.encode_query, req.message,
             )
-            ins_memories,not_ins_memories,  related_summaries = await asyncio.gather(
+            context.instructions, context.ordinary_memories, context.related_summaries = await asyncio.gather(
                 self.query_memory_milvus(req.uid, ["instruction"], vector, size=10),
                 self.query_memory_milvus(req.uid, ["profile", "preference", "fact"], vector, size=10),
                 self.query_summary_milvus(req.uid, req.session_id, vector, size=10),
@@ -80,7 +80,7 @@ class ChatService:
         session_id = chat_req.session_id
 
         # PG 按时间倒序取最近消息，改写和回答统一使用对话正序。
-        context.histories, context.summaries, _ = await asyncio.gather(
+        context.histories, context.recent_summaries, context.global_instructions, _ = await asyncio.gather(
             self.query_history(uid, session_id, size=40),
             self.query_summary(uid, session_id, size=5),
             self.query_global_memory(uid,size=30),
@@ -91,17 +91,17 @@ class ChatService:
         await self._rewrite_query(context)
 
         references = []
-        if context.merged_summaries:
-            summary_text = "\n".join(item.content for item in context.merged_summaries)
-            references.append(SUMMARY.format(summary=summary_text))
-        if context.memories:
-            references.append(MEMORY.format(memories="\n".join(context.memories)))
+        # if context.merged_summaries:
+        #     summary_text = "\n".join(item.content for item in context.merged_summaries)
+        #     references.append(SUMMARY.format(summary=summary_text))
+        # if context.memories:
+        #     references.append(MEMORY.format(memories="\n".join(context.memories)))
 
         recent_history = []
         for item in context.histories:
-            if item.role == "user":
+            if item.role_type == "user":
                 recent_history.append(HumanMessage(content=item.content))
-            elif item.role == "assistant":
+            elif item.role_type == "assistant":
                 recent_history.append(AIMessage(content=item.content))
 
         messages = PROMPT_TEMPLATE.format_messages(
@@ -154,6 +154,5 @@ class ChatService:
     async def query_summary_milvus(self, uid, session_id, vector, size) -> list[ChatSummary]:
         return await self.vector_service.query_summary(uid, session_id, vector, size)
 
-    async def query_global_memory(self, uid, size):
-        await UserMemoryRepository(self.pg_pool).query_memory(uid,["global_instruction"],size)
-        pass
+    async def query_global_memory(self, uid, size)-> list[UserMemory]:
+        return await UserMemoryRepository(self.pg_pool).query_memory(uid,["global_instruction"],size)
