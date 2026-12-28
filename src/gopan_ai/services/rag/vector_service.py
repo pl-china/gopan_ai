@@ -44,7 +44,7 @@ class VectorService:
         result = await self.vector_client.search(
             collection_name=CHAT_SUMMARY_COLLECTION_NAME,
             filter="user_id=={uid} and session_id=={session_id}",
-            filter_params={"uid": uid, "session_id": session_id},
+            filter_params={"uid": uid, "session_id": str(session_id)},
             limit=size,
             data=[vector],
             output_fields=[

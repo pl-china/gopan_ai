@@ -3,6 +3,7 @@ from contextlib import AsyncExitStack, asynccontextmanager
 
 from fastapi import FastAPI
 from prompt_shield import PromptScanner
+from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from gopan_ai.api.v1.router import v1_router
 from gopan_ai.core import milvus_client
@@ -19,11 +20,11 @@ async def lifespan(a: FastAPI):
             return client
 
         async with asyncio.TaskGroup() as tasks:
-            pg = tasks.create_task(stack.enter_async_context(Postgres.create_pool()))
+            pg = tasks.create_task(stack.enter_async_context(Postgres.create_engine()))
             milvus = tasks.create_task(init_milvus())
             embedding = tasks.create_task(asyncio.to_thread(milvus_client.init_embedding))
 
-        a.state.pg_pool = pg.result()
+        a.state.pg_sessions = async_sessionmaker(pg.result())
         a.state.milvus_client = milvus.result()
         a.state.embedding = embedding.result()
         a.state.prompt_scanner = PromptScanner(threshold="MEDIUM")

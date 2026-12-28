@@ -6,7 +6,7 @@ from pydantic import UUID7, BaseModel, ConfigDict
 
 
 class ChatReq(BaseModel):
-    session_id:str
+    session_id: UUID7
     uid:str
     message:str
 class ChatResponse(BaseModel):

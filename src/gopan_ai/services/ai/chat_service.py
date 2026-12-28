@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import tiktoken
 from prompt_shield import PromptScanner
-from asyncpg import Pool
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from gopan_ai.models.chat_entities import ChatSummary, UserMemory, ChatContext
 from gopan_ai.services.rag.vector_service import VectorService
@@ -49,14 +49,14 @@ class ChatService:
     def __init__(
         self,
         llm: CompiledStateGraph,
-        pg_pool: Pool,
+        pg_sessions: async_sessionmaker[AsyncSession],
         scanner: PromptScanner,
         vector_service: VectorService,
         rewrite_agent: CompiledStateGraph,
     ):
         self.rewrite_agent = rewrite_agent
         self.llm_chat = llm
-        self.pg_pool = pg_pool
+        self.pg_sessions = pg_sessions
         self.scanner = scanner
         self.vector_service = vector_service
 
@@ -164,18 +164,12 @@ class ChatService:
                         )
 
     async def query_history(self, uid, session_id, size):
-        return await ChatMessageRepository(self.pg_pool).query_history(
-            uid,
-            session_id,
-            size,
-        )
+        async with self.pg_sessions() as session:
+            return await ChatMessageRepository(session).query_history(uid, session_id, size)
 
     async def query_summary(self, uid, session_id, size) -> list[ChatSummary]:
-        return await ChatSummaryRepository(self.pg_pool).query_summary(
-            uid,
-            session_id,
-            size,
-        )
+        async with self.pg_sessions() as session:
+            return await ChatSummaryRepository(session).query_summary(uid, session_id, size)
 
     async def query_memory_milvus(
         self,
@@ -194,11 +188,10 @@ class ChatService:
         return [summary for summary in summaries if summary.similarity is not None and summary.similarity>=0]
 
     async def query_global_memory(self, uid, size) -> list[UserMemory]:
-        return await UserMemoryRepository(self.pg_pool).query_memory(
-            uid,
-            ["global_instruction"],
-            size,
-        )
+        async with self.pg_sessions() as session:
+            return await UserMemoryRepository(session).query_memory(
+                uid, ["global_instruction"], size
+            )
     def _calculate_score(self,record):
         pass
     def _build_chat_context(self, context: ChatContext):

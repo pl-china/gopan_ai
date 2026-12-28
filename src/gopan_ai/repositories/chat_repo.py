@@ -1,96 +1,76 @@
 from uuid import UUID
 
-from asyncpg import Connection, Pool
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from gopan_ai.models.chat_entities import (
-    ChatMessage,
-    ChatSession,
-    ChatSummary,
-    UserMemory,
-)
+from gopan_ai.db_models.chat import chat_message, chat_session, chat_summary, user_memory
+from gopan_ai.models.chat_entities import ChatMessage, ChatSession, ChatSummary, UserMemory
 
 
 class ChatSessionRepository:
-    def __init__(self, db: Connection | Pool):
+    def __init__(self, db: AsyncSession):
         self._db = db
 
     async def insert(self, session: ChatSession) -> UUID:
-        return await self._db.fetchval(
-            """
-            INSERT INTO gopan_core.chat_session (id, user_id, title, status, created_at, 
-            updated_at)
-            VALUES ($1, $2, $3, $4, $5, $6)
-            """,
-            session.id, session.user_id, session.title, session.status,
-            session.created_at, session.updated_at,
-        )
+        stmt = chat_session.insert().values(**session.model_dump()).returning(chat_session.c.id)
+        result = await self._db.execute(stmt)
+        return result.scalar_one()
 
 
 class ChatMessageRepository:
-    def __init__(self, db: Connection | Pool):
+    def __init__(self, db: AsyncSession):
         self._db = db
 
     async def insert(self, message: ChatMessage) -> UUID:
-        return await self._db.fetchval(
-            """
-            INSERT INTO gopan_core.chat_message (
-                id, user_id, session_id, role, content, summary_id, token_count, 
-                model, created_at
-            )
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-            """,
-            message.id, message.user_id, message.session_id, message.role,
-            message.content, message.summary_id, message.token_count,
-            message.model, message.created_at,
-        )
+        stmt = chat_message.insert().values(**message.model_dump()).returning(chat_message.c.id)
+        result = await self._db.execute(stmt)
+        return result.scalar_one()
 
-    async def query_history(self, uid: str, session_id: str, count=20) -> list[ChatMessage]:
-        rows = await self._db.fetch(
-            "select * from gopan_core.chat_message where user_id=$1 and session_id=$2 order by "
-            "created_at desc,id desc limit $3",
-            uid,
-            session_id,
-            count
+    async def query_history(self, uid: str, session_id: UUID, count: int = 20) -> list[ChatMessage]:
+        stmt = (
+            select(chat_message)
+            .where(chat_message.c.user_id == uid, chat_message.c.session_id == session_id)
+            .order_by(chat_message.c.created_at.desc(), chat_message.c.id.desc())
+            .limit(count)
         )
-        return [ChatMessage(**row) for row in rows]
-
+        result = await self._db.execute(stmt)
+        return [ChatMessage.model_validate(row) for row in result.mappings()]
 
 
 class ChatSummaryRepository:
-    def __init__(self, db: Connection | Pool):
+    def __init__(self, db: AsyncSession):
         self._db = db
 
     async def insert(self, summary: ChatSummary) -> UUID:
-        return await self._db.fetchval(
-            """
-            INSERT INTO gopan_core.chat_summary (
-                id, user_id, session_id, content, status, original_tokens,
-                summary_tokens, created_at, updated_at
-            )
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-            """,
-            summary.id, summary.user_id, summary.session_id, summary.content,
-            summary.status, summary.original_tokens, summary.summary_tokens,
-            summary.created_at, summary.updated_at,
+        stmt = (
+            chat_summary.insert()
+            .values(**summary.model_dump(exclude={"similarity"}))
+            .returning(chat_summary.c.id)
         )
-    async def query_summary(self, uid: str, session_id: str, count=20) -> list[ChatSummary]:
-        rows = await self._db.fetch(
-            "select * from gopan_core.chat_summary where user_id=$1 and session_id=$2 order by "
-            "created_at desc,id desc limit $3",
-            uid,
-            session_id,
-            count
+        result = await self._db.execute(stmt)
+        return result.scalar_one()
+
+    async def query_summary(self, uid: str, session_id: UUID, count: int = 20) -> list[ChatSummary]:
+        stmt = (
+            select(chat_summary)
+            .where(chat_summary.c.user_id == uid, chat_summary.c.session_id == session_id)
+            .order_by(chat_summary.c.created_at.desc(), chat_summary.c.id.desc())
+            .limit(count)
         )
-        return [ChatSummary(**row) for row in rows]
+        result = await self._db.execute(stmt)
+        return [ChatSummary.model_validate(row) for row in result.mappings()]
+
 
 class UserMemoryRepository:
-    def __init__(self, db: Connection | Pool):
+    def __init__(self, db: AsyncSession):
         self._db = db
 
-    async def query_memory(self, uid, categories:list[str], size:int):
-        placeholders = ", ".join(
-            f"${index}" for index in range(3, 3 + len(categories))
+    async def query_memory(self, uid: str, categories: list[str], size: int) -> list[UserMemory]:
+        stmt = (
+            select(user_memory)
+            .where(user_memory.c.user_id == uid, user_memory.c.category.in_(categories))
+            .order_by(user_memory.c.updated_at.desc())
+            .limit(size)
         )
-        rows=await self._db.fetch(f"select * from gopan_core.user_memory where user_id=$1 and category in ({placeholders})  order by updated_at desc limit $2"
-            ,uid,size,*categories,)
-        return [UserMemory(**row) for row in rows]
+        result = await self._db.execute(stmt)
+        return [UserMemory.model_validate(row) for row in result.mappings()]

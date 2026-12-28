@@ -1,18 +1,28 @@
 import os
 
-import asyncpg
+from contextlib import asynccontextmanager
+
+from sqlalchemy import URL, text
+from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from collections.abc import AsyncIterator
 
 
 class Postgres:
     @staticmethod
-    def create_pool() -> asyncpg.Pool:
-        """Return an async context manager that opens and closes the shared pool."""
-        return asyncpg.create_pool(
+    @asynccontextmanager
+    async def create_engine() -> AsyncIterator[AsyncEngine]:
+        url = URL.create(
+            "postgresql+asyncpg",
             host=os.environ["POSTGRES_HOST"],
             port=int(os.environ["POSTGRES_PORT"]),
-            user=os.environ["POSTGRES_USER"],
+            username=os.environ["POSTGRES_USER"],
             password=os.environ["POSTGRES_PASSWORD"],
             database=os.environ["POSTGRES_DB"],
-            min_size=10,
-            max_size=50,
         )
+        engine = create_async_engine(url, pool_size=10, max_overflow=40)
+        try:
+            async with engine.connect() as conn:
+                await conn.execute(text("SELECT 1"))
+            yield engine
+        finally:
+            await engine.dispose()
