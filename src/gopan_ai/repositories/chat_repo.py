@@ -27,7 +27,8 @@ class ChatMessageRepository:
     async def query_history(self, uid: str, session_id: UUID, count: int = 20) -> list[ChatMessage]:
         stmt = (
             select(chat_message)
-            .where(chat_message.c.user_id == uid, chat_message.c.session_id == session_id)
+            .where(chat_message.c.user_id == uid,
+                chat_message.c.session_id == session_id,chat_message.c.summary_id.is_(None))
             .order_by(chat_message.c.created_at.desc(), chat_message.c.id.desc())
             .limit(count)
         )

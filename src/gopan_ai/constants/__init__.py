@@ -57,11 +57,11 @@ PROMPT_TEMPLATE = ChatPromptTemplate.from_messages([
     MessagesPlaceholder("documents", optional=True),
     HumanMessagePromptTemplate.from_template("{question}"),
 ])
-# time分类半衰期
-TIME_STAGES = [
-            (10, 1.0),
-            (30, 0.8),
-            (90, 0.5),
-            (180,0.3),
-            (float('inf'), 0.1)
-        ]
+# 长期记忆的新鲜度半衰期，单位为天。
+MEMORY_HALF_LIFE_DAYS = {
+    "instruction": 180,
+    "profile": 180,
+    "preference": 365,
+    "fact": 180,
+}
+DEFAULT_MEMORY_HALF_LIFE_DAYS = 90

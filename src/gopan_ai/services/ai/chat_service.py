@@ -8,7 +8,12 @@ import tiktoken
 from prompt_shield import PromptScanner
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from gopan_ai.models.chat_entities import ChatSummary, UserMemory, ChatContext
+from gopan_ai.models.chat_entities import (
+    ChatSummary,
+    UserMemory,
+    ChatContext,
+    ChatMessage,
+)
 from gopan_ai.services.rag.vector_service import VectorService
 from gopan_ai.repositories.chat_repo import (
     ChatMessageRepository,
@@ -23,20 +28,25 @@ from langchain_core.messages import (
     BaseMessage,
 )
 from gopan_ai.models.chat_entities import ChatReq, ChatResponse, RewriteResult
-from gopan_ai.constants import DOCUMENT, MEMORY, PROMPT_TEMPLATE, SUMMARY, TIME_STAGES
+from gopan_ai.constants import (
+    DEFAULT_MEMORY_HALF_LIFE_DAYS,
+    DOCUMENT,
+    MEMORY,
+    MEMORY_HALF_LIFE_DAYS,
+    PROMPT_TEMPLATE,
+    SUMMARY,
+)
 
 EXECUTE = ThreadPoolExecutor(max_workers=20)
 
 
 def _score_memory(memory: UserMemory, now_ms: float) -> float:
-    age_days = (
-        (now_ms - memory.updated_at) / 86_400_000
-        if memory.updated_at is not None
-        else float("inf")
+
+    age_days = max(0.0, (now_ms - memory.updated_at) / 86_400_000)
+    half_life_days = MEMORY_HALF_LIFE_DAYS.get(
+        memory.category, DEFAULT_MEMORY_HALF_LIFE_DAYS
     )
-    recency = next(
-        weight for max_days, weight in TIME_STAGES if age_days <= max_days
-    )
+    recency = 0.5 ** (age_days / half_life_days)
     similarity = memory.similarity if memory.similarity is not None else 0.0
     return (
             similarity * 0.60
@@ -130,6 +140,8 @@ class ChatService:
                 data="抱歉，您的请求未通过安全检查，请尝试重新表述您的问题。",
             )
             return
+        chat_msg=None
+        self.save_message(chat_msg)
         context = ChatContext(request=chat_req)
         uid = chat_req.uid
         session_id = chat_req.session_id
@@ -282,3 +294,6 @@ class ChatService:
             for summary in context.related_summaries
             if summary.id not in recent_summary_ids
         ]
+
+    def save_message(self, chat_msg:ChatMessage):
+        pass
