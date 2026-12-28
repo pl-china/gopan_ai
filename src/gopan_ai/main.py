@@ -6,7 +6,7 @@ from prompt_shield import PromptScanner
 
 from gopan_ai.api.v1.router import v1_router
 from gopan_ai.core import milvus_client
-from gopan_ai.core.init_agent import init_agent, init_llm
+from gopan_ai.core.init_agent import init_agent, init_llm, init_rewrite_agent
 from gopan_ai.repositories.postgres import Postgres
 
 
@@ -29,6 +29,7 @@ async def lifespan(a: FastAPI):
         a.state.prompt_scanner = PromptScanner(threshold="MEDIUM")
         a.state.llm = init_llm()
         a.state.agent = init_agent(a.state.llm)
+        a.state.rewrite_agent=init_rewrite_agent(a.state.llm)
         yield
 
 

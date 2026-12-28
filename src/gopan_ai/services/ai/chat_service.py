@@ -1,17 +1,19 @@
 import asyncio
-from collections.abc import AsyncGenerator, AsyncIterator
+
+import time
+from collections.abc import   AsyncIterator
 from concurrent.futures import ThreadPoolExecutor
 
+import tiktoken
 from prompt_shield import PromptScanner
 from asyncpg import Pool
 
-
-from gopan_ai.models.chat_entities import ChatSummary, UserMemory,ChatContext
+from gopan_ai.models.chat_entities import ChatSummary, UserMemory, ChatContext
 from gopan_ai.services.rag.vector_service import VectorService
 from gopan_ai.repositories.chat_repo import (
     ChatMessageRepository,
     ChatSummaryRepository,
-    UserMemoryRepository
+    UserMemoryRepository,
 )
 from langgraph.graph.state import CompiledStateGraph
 from langchain_core.messages import (
@@ -20,10 +22,27 @@ from langchain_core.messages import (
     AIMessageChunk,
 )
 from gopan_ai.models.chat_entities import ChatReq, ChatResponse
-from gopan_ai.constants import DOCUMENT, MEMORY, PROMPT_TEMPLATE, SUMMARY
-
+from gopan_ai.constants import DOCUMENT, MEMORY, PROMPT_TEMPLATE, SUMMARY, TIME_STAGES
 
 EXECUTE = ThreadPoolExecutor(max_workers=20)
+
+
+def _score_memory(memory: UserMemory, now_ms: float) -> float:
+    age_days = (
+        (now_ms - memory.updated_at) / 86_400_000
+        if memory.updated_at is not None
+        else float("inf")
+    )
+    recency = next(
+        weight for max_days, weight in TIME_STAGES if age_days <= max_days
+    )
+    similarity = memory.similarity if memory.similarity is not None else 0.0
+    return (
+        similarity * 0.60
+        + memory.importance * 0.15
+        + memory.confidence * 0.15
+        + recency * 0.10
+    )
 
 
 class ChatService:
@@ -33,7 +52,9 @@ class ChatService:
         pg_pool: Pool,
         scanner: PromptScanner,
         vector_service: VectorService,
+        rewrite_agent: CompiledStateGraph,
     ):
+        self.rewrite_agent = rewrite_agent
         self.llm_chat = llm
         self.pg_pool = pg_pool
         self.scanner = scanner
@@ -49,6 +70,10 @@ class ChatService:
         return True
 
     async def _rewrite_query(self, context: ChatContext):
+        req = []
+        self.rewrite_agent.invoke(
+            input={"messages": req},
+            version="v2", )
         pass
 
     async def _load_vector_context(self, context: ChatContext) -> None:
@@ -59,10 +84,14 @@ class ChatService:
             )
             context.instructions, context.ordinary_memories, context.related_summaries = await asyncio.gather(
                 self.query_memory_milvus(req.uid, ["instruction"], vector, size=10),
-                self.query_memory_milvus(req.uid, ["profile", "preference", "fact"], vector, size=10),
+                self.query_memory_milvus(
+                    req.uid,
+                    ["profile", "preference", "fact"],
+                    vector,
+                    size=10,
+                ),
                 self.query_summary_milvus(req.uid, req.session_id, vector, size=10),
             )
-            context.vector = vector
         except Exception as exc:
             print(f"向量化或 Milvus 检索失败：{exc}")
 
@@ -83,10 +112,13 @@ class ChatService:
         context.histories, context.recent_summaries, context.global_instructions, _ = await asyncio.gather(
             self.query_history(uid, session_id, size=40),
             self.query_summary(uid, session_id, size=5),
-            self.query_global_memory(uid,size=30),
+            self.query_global_memory(uid, size=30),
             self._load_vector_context(context),
         )
         context.histories.reverse()
+        context.recent_summaries.reverse()
+
+        self._build_chat_context(context)
 
         await self._rewrite_query(context)
 
@@ -115,7 +147,7 @@ class ChatService:
         )
         results = self.llm_chat.astream(
             input={"messages": messages},
-            stream_mode="messages",
+            stream_mode=["messages", "updates"],
             version="v2",
         )
         async for result in results:
@@ -138,7 +170,6 @@ class ChatService:
             size,
         )
 
-
     async def query_summary(self, uid, session_id, size) -> list[ChatSummary]:
         return await ChatSummaryRepository(self.pg_pool).query_summary(
             uid,
@@ -146,13 +177,60 @@ class ChatService:
             size,
         )
 
+    async def query_memory_milvus(
+        self,
+        uid,
+        categories: list[str],
+        vector,
+        size,
+    ) -> list[UserMemory]:
+        memories =await self.vector_service.query_memory(uid, categories, vector, size)
+        return [ memory for memory in memories if memory.similarity is not None and memory.similarity >= 0]
 
-    async def query_memory_milvus(self, uid, categories: list[str], vector, size) -> list[UserMemory]:
-        return await self.vector_service.query_memory(uid, categories, vector, size)
+    async def query_summary_milvus(self, uid, session_id, vector, size) -> list[
+        ChatSummary
+    ]:
+        summaries=await self.vector_service.query_summary(uid, session_id, vector, size)
+        return [summary for summary in summaries if summary.similarity is not None and summary.similarity>=0]
 
+    async def query_global_memory(self, uid, size) -> list[UserMemory]:
+        return await UserMemoryRepository(self.pg_pool).query_memory(
+            uid,
+            ["global_instruction"],
+            size,
+        )
+    def _calculate_score(self,record):
+        pass
+    def _build_chat_context(self, context: ChatContext):
+        encoding = tiktoken.get_encoding("cl100k_base")
+        remaining_tokens = 300
+        global_instructions: list[UserMemory] = []
+        for instruction in context.global_instructions:
+            if not instruction.content:
+                continue
+            tokens = len(encoding.encode_ordinary(instruction.content))
+            if tokens > remaining_tokens:
+                continue
+            global_instructions.append(instruction)
+            remaining_tokens -= tokens
+        context.global_instructions=global_instructions
 
-    async def query_summary_milvus(self, uid, session_id, vector, size) -> list[ChatSummary]:
-        return await self.vector_service.query_summary(uid, session_id, vector, size)
+        now_ms = time.time() * 1000
 
-    async def query_global_memory(self, uid, size)-> list[UserMemory]:
-        return await UserMemoryRepository(self.pg_pool).query_memory(uid,["global_instruction"],size)
+        context.instructions = sorted(
+            context.instructions,
+            key=lambda memory: _score_memory(memory, now_ms),
+            reverse=True,
+        )[:5]
+        context.ordinary_memories = sorted(
+            context.ordinary_memories,
+            key=lambda memory: _score_memory(memory, now_ms),
+            reverse=True,
+        )[:5]
+
+        recent_summary_ids = {summary.id for summary in context.recent_summaries}
+        context.related_summaries = [
+            summary
+            for summary in context.related_summaries
+            if summary.id not in recent_summary_ids
+        ]

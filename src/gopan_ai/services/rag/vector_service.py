@@ -55,4 +55,4 @@ class VectorService:
                 "updated_at",
             ],
         )
-        return [ChatSummary(id=rs["id"],**rs["entity"]) for rs in result[0]]
+        return [ChatSummary(id=rs["id"],similarity= rs["distance"],**rs["entity"]) for rs in result[0]]

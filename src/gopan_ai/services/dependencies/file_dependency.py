@@ -27,5 +27,5 @@ def get_chat_service(
         vector_service=vector_service,
         llm=req.app.state.agent,
         pg_pool=req.app.state.pg_pool,
-        scanner=req.app.state.prompt_scanner,
+        scanner=req.app.state.prompt_scanner,rewrite_agent=req.app.state.rewrite_agent
     )

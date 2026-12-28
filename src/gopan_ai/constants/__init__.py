@@ -57,3 +57,11 @@ PROMPT_TEMPLATE = ChatPromptTemplate.from_messages([
     MessagesPlaceholder("documents", optional=True),
     HumanMessagePromptTemplate.from_template("{question}"),
 ])
+# time分类半衰期
+TIME_STAGES = [
+            (10, 1.0),
+            (30, 0.8),
+            (90, 0.5),
+            (180,0.3),
+            (float('inf'), 0.1)
+        ]
