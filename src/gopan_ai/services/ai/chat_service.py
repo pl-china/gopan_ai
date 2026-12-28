@@ -1,7 +1,7 @@
 import asyncio
 
 import time
-from collections.abc import   AsyncIterator
+from collections.abc import AsyncIterator
 from concurrent.futures import ThreadPoolExecutor
 
 import tiktoken
@@ -20,8 +20,9 @@ from langchain_core.messages import (
     HumanMessage,
     AIMessage,
     AIMessageChunk,
+    BaseMessage,
 )
-from gopan_ai.models.chat_entities import ChatReq, ChatResponse
+from gopan_ai.models.chat_entities import ChatReq, ChatResponse, RewriteResult
 from gopan_ai.constants import DOCUMENT, MEMORY, PROMPT_TEMPLATE, SUMMARY, TIME_STAGES
 
 EXECUTE = ThreadPoolExecutor(max_workers=20)
@@ -38,10 +39,10 @@ def _score_memory(memory: UserMemory, now_ms: float) -> float:
     )
     similarity = memory.similarity if memory.similarity is not None else 0.0
     return (
-        similarity * 0.60
-        + memory.importance * 0.15
-        + memory.confidence * 0.15
-        + recency * 0.10
+            similarity * 0.60
+            + memory.importance * 0.15
+            + memory.confidence * 0.15
+            + recency * 0.10
     )
 
 
@@ -69,12 +70,34 @@ class ChatService:
             pass
         return True
 
-    async def _rewrite_query(self, context: ChatContext):
-        req = []
-        self.rewrite_agent.invoke(
-            input={"messages": req},
-            version="v2", )
-        pass
+    async def _rewrite_query(
+        self, context: ChatContext, recent_history: list[BaseMessage],
+    ) -> RewriteResult:
+        context_sections = []
+        for title, records in (
+                ("全局指令", context.global_instructions),
+                ("场景指令", context.instructions),
+                ("普通记忆", context.ordinary_memories),
+                ("相关历史摘要", context.related_summaries),
+                ("最近会话摘要", context.recent_summaries),
+        ):
+            content = "\n".join(
+                record.content.strip()
+                    for record in records
+                    if record.content and record.content.strip()
+            )
+            if content:
+                context_sections.append(f"[{title}]\n{content}")
+
+        rewrite_messages: list[BaseMessage] = []
+        if context_sections:
+            rewrite_messages.append(HumanMessage(content="\n\n".join(context_sections)))
+
+        rewrite_messages.extend(recent_history)
+        rewrite_messages.append(HumanMessage(content=context.request.message))
+        agent_result = await self.rewrite_agent.ainvoke({"messages": rewrite_messages})
+        print(f"改写结果{agent_result}")
+        return agent_result["structured_response"]
 
     async def _load_vector_context(self, context: ChatContext) -> None:
         req = context.request
@@ -82,7 +105,10 @@ class ChatService:
             vector = await asyncio.to_thread(
                 self.vector_service.encode_query, req.message,
             )
-            context.instructions, context.ordinary_memories, context.related_summaries = await asyncio.gather(
+            (
+                context.instructions, context.ordinary_memories,
+                context.related_summaries,
+            ) = await asyncio.gather(
                 self.query_memory_milvus(req.uid, ["instruction"], vector, size=10),
                 self.query_memory_milvus(
                     req.uid,
@@ -109,7 +135,10 @@ class ChatService:
         session_id = chat_req.session_id
 
         # PG 按时间倒序取最近消息，改写和回答统一使用对话正序。
-        context.histories, context.recent_summaries, context.global_instructions, _ = await asyncio.gather(
+        (
+            context.histories, context.recent_summaries, context.global_instructions,
+            _,
+        ) = await asyncio.gather(
             self.query_history(uid, session_id, size=40),
             self.query_summary(uid, session_id, size=5),
             self.query_global_memory(uid, size=30),
@@ -120,21 +149,30 @@ class ChatService:
 
         self._build_chat_context(context)
 
-        await self._rewrite_query(context)
-
-        references = []
-        # if context.merged_summaries:
-        #     summary_text = "\n".join(item.content for item in context.merged_summaries)
-        #     references.append(SUMMARY.format(summary=summary_text))
-        # if context.memories:
-        #     references.append(MEMORY.format(memories="\n".join(context.memories)))
-
         recent_history = []
         for item in context.histories:
             if item.role_type == "user":
                 recent_history.append(HumanMessage(content=item.content))
             elif item.role_type == "assistant":
                 recent_history.append(AIMessage(content=item.content))
+
+        rewrite_result = await self._rewrite_query(context, recent_history)
+
+        if rewrite_result.need_clarification:
+            yield ChatResponse(
+                type="clarification",
+                data=rewrite_result.model_dump(mode="json"),
+            )
+            return
+        context.rewritten_query = rewrite_result.rewritten_query
+
+        references = []
+        # if context.merged_summaries:
+        #     summary_text = "\n".join(item.content for item in
+        #     context.merged_summaries)
+        #     references.append(SUMMARY.format(summary=summary_text))
+        # if context.memories:
+        #     references.append(MEMORY.format(memories="\n".join(context.memories)))
 
         messages = PROMPT_TEMPLATE.format_messages(
             question=context.request.message,
@@ -165,11 +203,19 @@ class ChatService:
 
     async def query_history(self, uid, session_id, size):
         async with self.pg_sessions() as session:
-            return await ChatMessageRepository(session).query_history(uid, session_id, size)
+            return await ChatMessageRepository(session).query_history(
+                uid,
+                session_id,
+                size,
+            )
 
     async def query_summary(self, uid, session_id, size) -> list[ChatSummary]:
         async with self.pg_sessions() as session:
-            return await ChatSummaryRepository(session).query_summary(uid, session_id, size)
+            return await ChatSummaryRepository(session).query_summary(
+                uid,
+                session_id,
+                size,
+            )
 
     async def query_memory_milvus(
         self,
@@ -178,22 +224,31 @@ class ChatService:
         vector,
         size,
     ) -> list[UserMemory]:
-        memories =await self.vector_service.query_memory(uid, categories, vector, size)
-        return [ memory for memory in memories if memory.similarity is not None and memory.similarity >= 0]
+        memories = await self.vector_service.query_memory(uid, categories, vector, size)
+        return [memory for memory in memories if
+            memory.similarity is not None and memory.similarity >= 0]
 
     async def query_summary_milvus(self, uid, session_id, vector, size) -> list[
         ChatSummary
     ]:
-        summaries=await self.vector_service.query_summary(uid, session_id, vector, size)
-        return [summary for summary in summaries if summary.similarity is not None and summary.similarity>=0]
+        summaries = await self.vector_service.query_summary(
+            uid,
+            session_id,
+            vector,
+            size,
+        )
+        return [summary for summary in summaries if
+            summary.similarity is not None and summary.similarity >= 0]
 
     async def query_global_memory(self, uid, size) -> list[UserMemory]:
         async with self.pg_sessions() as session:
             return await UserMemoryRepository(session).query_memory(
-                uid, ["global_instruction"], size
+                uid, ["global_instruction"], size,
             )
-    def _calculate_score(self,record):
+
+    def _calculate_score(self, record):
         pass
+
     def _build_chat_context(self, context: ChatContext):
         encoding = tiktoken.get_encoding("cl100k_base")
         remaining_tokens = 300
@@ -206,7 +261,7 @@ class ChatService:
                 continue
             global_instructions.append(instruction)
             remaining_tokens -= tokens
-        context.global_instructions=global_instructions
+        context.global_instructions = global_instructions
 
         now_ms = time.time() * 1000
 

@@ -1,3 +1,4 @@
+import uuid
 from collections.abc import   AsyncIterator
 from typing import Annotated, Any
 
@@ -14,5 +15,7 @@ ChatServiceDep = Annotated[ChatService, Depends(get_chat_service)]
 
 @router.post("/message", response_class=EventSourceResponse)
 async def chat(chat_service: ChatServiceDep, chat_req: ChatReq)->AsyncIterator[ChatResponse]:
+    if chat_req.session_id is None:
+        chat_req.session_id= uuid.uuid7()
     async for data in chat_service.chat(chat_req):
         yield data

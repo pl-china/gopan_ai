@@ -11,20 +11,18 @@ class ChatSessionRepository:
     def __init__(self, db: AsyncSession):
         self._db = db
 
-    async def insert(self, session: ChatSession) -> UUID:
-        stmt = chat_session.insert().values(**session.model_dump()).returning(chat_session.c.id)
-        result = await self._db.execute(stmt)
-        return result.scalar_one()
+    async def insert(self, session: ChatSession) -> None:
+        stmt = chat_session.insert().values(**session.model_dump())
+        await self._db.execute(stmt)
 
 
 class ChatMessageRepository:
     def __init__(self, db: AsyncSession):
         self._db = db
 
-    async def insert(self, message: ChatMessage) -> UUID:
-        stmt = chat_message.insert().values(**message.model_dump()).returning(chat_message.c.id)
-        result = await self._db.execute(stmt)
-        return result.scalar_one()
+    async def insert(self, message: ChatMessage) -> None:
+        stmt = chat_message.insert().values(**message.model_dump())
+        await self._db.execute(stmt)
 
     async def query_history(self, uid: str, session_id: UUID, count: int = 20) -> list[ChatMessage]:
         stmt = (
@@ -41,14 +39,14 @@ class ChatSummaryRepository:
     def __init__(self, db: AsyncSession):
         self._db = db
 
-    async def insert(self, summary: ChatSummary) -> UUID:
+    async def insert(self, summary: ChatSummary) -> None:
         stmt = (
             chat_summary.insert()
             .values(**summary.model_dump(exclude={"similarity"}))
             .returning(chat_summary.c.id)
         )
-        result = await self._db.execute(stmt)
-        return result.scalar_one()
+        await self._db.execute(stmt)
+
 
     async def query_summary(self, uid: str, session_id: UUID, count: int = 20) -> list[ChatSummary]:
         stmt = (

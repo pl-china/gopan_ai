@@ -1,12 +1,10 @@
-from typing import Any
+from typing import Any, Optional
 
-import numpy
-from numpy.typing import NDArray
 from pydantic import UUID7, BaseModel, ConfigDict
 
 
 class ChatReq(BaseModel):
-    session_id: UUID7
+    session_id: Optional[UUID7] = None
     uid:str
     message:str
 class ChatResponse(BaseModel):
