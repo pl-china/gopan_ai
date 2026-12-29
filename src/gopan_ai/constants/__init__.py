@@ -12,7 +12,7 @@ MODEL_KEY = os.getenv("API_KEY")
 BASE_URL = os.getenv("BASE_URL")
 
 # Milvus 集合与向量维度
-COLLECTION_NAME = "gopan_collection"
+DOCUMENT_COLLECTION_NAME = "gopan_doc_collection"
 MEMERY_COLLECTION_NAME = "memery_collection"
 CHAT_SUMMARY_COLLECTION_NAME = "chat_summary_collection"
 EMBEDDING_DIM = 768

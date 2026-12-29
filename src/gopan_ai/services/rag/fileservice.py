@@ -11,9 +11,9 @@ from pymilvus import AsyncMilvusClient
 from gopan_ai.services.rag.vector_service import VectorService
 import hashlib
 import re
-from gopan_ai.models.files import FileReq
+from gopan_ai.models.file_entities import FileReq
 
-from gopan_ai.constants import BLOCK_SIZE, COLLECTION_NAME, SEPARATORS
+from gopan_ai.constants import BLOCK_SIZE, DOCUMENT_COLLECTION_NAME, SEPARATORS
 
 
 
@@ -49,7 +49,7 @@ class FileService:
     async def milvus_upsert_batch(self, data: list[dict]):
         if not data:
             return
-        await self.vector_client.upsert(collection_name=COLLECTION_NAME, data=data)
+        await self.vector_client.upsert(collection_name=DOCUMENT_COLLECTION_NAME, data=data)
 
     async def embed_and_upsert(
         self,
@@ -140,12 +140,14 @@ class FileService:
     async  def search_document(self, uid:str,query: str):
         vector = self.vector_service.encode_query(query)
         res = await self.vector_client.search(
-            collection_name=COLLECTION_NAME,
+            collection_name=DOCUMENT_COLLECTION_NAME,
             filter=f"uid == '{uid}'",
             limit=50,
             data=[vector],
+            anns_field="vector",
             output_fields=[  "text", "uid"],
         )
-        print(res[0])
+        print(res )
+
     def clean_document(self, uid:str,data: list[str]):
         return

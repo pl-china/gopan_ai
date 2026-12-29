@@ -7,6 +7,7 @@ class ChatReq(BaseModel):
     session_id: Optional[UUID7] = None
     uid:str
     message:str
+    id:Optional[UUID7] = None # message_id
 class ChatResponse(BaseModel):
     type:str
     data:Any=None

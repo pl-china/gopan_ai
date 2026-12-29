@@ -4,7 +4,13 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from gopan_ai.db_models.chat import chat_message, chat_session, chat_summary, user_memory
-from gopan_ai.models.chat_entities import ChatMessage, ChatSession, ChatSummary, UserMemory
+from gopan_ai.models.chat_entities import (
+    ChatMessage,
+    ChatSession,
+    ChatSummary,
+    UserMemory,
+    ChatReq,
+)
 
 
 class ChatSessionRepository:
@@ -24,11 +30,12 @@ class ChatMessageRepository:
         stmt = chat_message.insert().values(**message.model_dump())
         await self._db.execute(stmt)
 
-    async def query_history(self, uid: str, session_id: UUID, count: int = 20) -> list[ChatMessage]:
+    async def query_history(self, chat_req:ChatReq, count: int = 20) -> list[ChatMessage]:
         stmt = (
             select(chat_message)
-            .where(chat_message.c.user_id == uid,
-                chat_message.c.session_id == session_id,chat_message.c.summary_id.is_(None))
+            .where(chat_message.c.user_id == chat_req.uid,
+                chat_message.c.session_id == chat_req.session_id,chat_message.c.summary_id.is_(None),
+            chat_message.c.id!=chat_req.id)
             .order_by(chat_message.c.created_at.desc(), chat_message.c.id.desc())
             .limit(count)
         )

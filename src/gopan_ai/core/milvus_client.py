@@ -1,13 +1,12 @@
-from pymilvus import AsyncMilvusClient, DataType
+from pymilvus import AsyncMilvusClient, DataType, Function, FunctionType
 from sentence_transformers import SentenceTransformer
 import asyncio
 import os
 
 from gopan_ai.constants import (
     CHAT_SUMMARY_COLLECTION_NAME,
-    COLLECTION_NAME,
     EMBEDDING_DIM,
-    MEMERY_COLLECTION_NAME,
+    MEMERY_COLLECTION_NAME, DOCUMENT_COLLECTION_NAME,
 )
 
 
@@ -17,24 +16,34 @@ def init_embedding() -> SentenceTransformer:
     model = SentenceTransformer(
         local_files_only=True,
         model_name_or_path=model_name_or_path,
+        model_kwargs={"dtype": "float32"},
     )
-    print(f"init_embedding end........{model.get_embedding_dimension()}")
+    embeddings = model.encode(["测试文本"])
+    print(f"init_embedding end........{model.get_embedding_dimension()},{embeddings.dtype}")
     return model
 
 
 async def _init_gopan_collection(client: AsyncMilvusClient) -> None:
-    name = COLLECTION_NAME
+    name = DOCUMENT_COLLECTION_NAME
     if not await client.has_collection(name):
         schema = AsyncMilvusClient.create_schema(auto_id=False, enable_dynamic_field=True)
         schema.add_field("contentid_uid", DataType.VARCHAR, max_length=120, is_primary=True)
         schema.add_field("vector", DataType.FLOAT_VECTOR, dim=EMBEDDING_DIM)
-        schema.add_field("text", DataType.VARCHAR, max_length=65535)
+        schema.add_field("text", DataType.VARCHAR, max_length=65535,enable_analyzer=True,analyzer_params={"tokenizer":"icu"})
         schema.add_field("uid", DataType.VARCHAR, max_length=100, is_partition_key=True)
+        schema.add_field("text_bm25", DataType.SPARSE_FLOAT_VECTOR)
+
+        bm25_function=Function(name="text_bm25",function_type=FunctionType.BM25,input_field_names=["text"],output_field_names=["text_bm25"])
+        schema.add_function(bm25_function)
         await client.create_collection(name, schema=schema)
 
     index_fields = {
         "vector": {"index_type": "AUTOINDEX", "metric_type": "COSINE"},
         "uid": {"index_type": "INVERTED"},
+        "text_bm25": {
+            "index_type": "SPARSE_INVERTED_INDEX",
+            "metric_type": "BM25",
+        }
     }
     for field_name, config in index_fields.items():
         if await client.list_indexes(name, field_name=field_name):

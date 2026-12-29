@@ -1,11 +1,13 @@
 import asyncio
 
 import time
+import uuid
 from collections.abc import AsyncIterator
 from concurrent.futures import ThreadPoolExecutor
 
 import tiktoken
 from prompt_shield import PromptScanner
+from pydantic import UUID7
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from gopan_ai.models.chat_entities import (
@@ -14,6 +16,7 @@ from gopan_ai.models.chat_entities import (
     ChatContext,
     ChatMessage,
 )
+from gopan_ai.services.rag import vector_service
 from gopan_ai.services.rag.vector_service import VectorService
 from gopan_ai.repositories.chat_repo import (
     ChatMessageRepository,
@@ -40,7 +43,7 @@ from gopan_ai.constants import (
 EXECUTE = ThreadPoolExecutor(max_workers=20)
 
 
-def _score_memory(memory: UserMemory, now_ms: float) -> float:
+def _score_memory(memory: UserMemory, now_ms: int) -> float:
 
     age_days = max(0.0, (now_ms - memory.updated_at) / 86_400_000)
     half_life_days = MEMORY_HALF_LIFE_DAYS.get(
@@ -140,8 +143,8 @@ class ChatService:
                 data="抱歉，您的请求未通过安全检查，请尝试重新表述您的问题。",
             )
             return
-        chat_msg=None
-        self.save_message(chat_msg)
+        chat_req.id=await self.save_message(chat_req,role_type="user")
+
         context = ChatContext(request=chat_req)
         uid = chat_req.uid
         session_id = chat_req.session_id
@@ -151,7 +154,7 @@ class ChatService:
             context.histories, context.recent_summaries, context.global_instructions,
             _,
         ) = await asyncio.gather(
-            self.query_history(uid, session_id, size=40),
+            self.query_history(chat_req, size=40),
             self.query_summary(uid, session_id, size=5),
             self.query_global_memory(uid, size=30),
             self._load_vector_context(context),
@@ -177,7 +180,8 @@ class ChatService:
             )
             return
         context.rewritten_query = rewrite_result.rewritten_query
-
+        self._recall_from_rag(context)
+        self._build_llm_prompt(context)
         references = []
         # if context.merged_summaries:
         #     summary_text = "\n".join(item.content for item in
@@ -213,11 +217,10 @@ class ChatService:
                             data=message_chunk.usage_metadata,
                         )
 
-    async def query_history(self, uid, session_id, size):
+    async def query_history(self,chat_req:ChatReq, size):
         async with self.pg_sessions() as session:
             return await ChatMessageRepository(session).query_history(
-                uid,
-                session_id,
+                chat_req,
                 size,
             )
 
@@ -275,7 +278,7 @@ class ChatService:
             remaining_tokens -= tokens
         context.global_instructions = global_instructions
 
-        now_ms = time.time() * 1000
+        now_ms =int( time.time() * 1000)
 
         context.instructions = sorted(
             context.instructions,
@@ -295,5 +298,18 @@ class ChatService:
             if summary.id not in recent_summary_ids
         ]
 
-    def save_message(self, chat_msg:ChatMessage):
+    async def save_message(self, chat_req:ChatReq,role_type:str)->UUID7:
+        async with self.pg_sessions.begin() as session:
+            data=ChatMessage(id=uuid.uuid7(),user_id=chat_req.uid,role_type=role_type,content=chat_req.message,
+            session_id=chat_req.session_id,token_count=0,created_at=int(time.time() * 1000))
+            await ChatMessageRepository(session).insert(data)
+            return data.id
+
+    def _build_llm_prompt(self, context):
+        pass
+
+    def _recall_from_rag(self, context):
+
+        document_trunks=self.vector_service.query_docs(context.rewritten_query,size=50)
+
         pass
