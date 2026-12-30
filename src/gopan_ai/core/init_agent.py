@@ -1,9 +1,12 @@
+import os
+
 from langchain.agents import create_agent
 from langchain.agents.structured_output import ToolStrategy
 from langchain.chat_models import init_chat_model
 from langchain.messages import SystemMessage
 from langchain_core.language_models import BaseChatModel
 from langgraph.graph.state import CompiledStateGraph
+from sentence_transformers import SentenceTransformer, CrossEncoder
 
 from gopan_ai.constants import BASE_URL, MODEL, MODEL_KEY
 from gopan_ai.models.chat_entities import RewriteResult
@@ -46,5 +49,17 @@ def init_rewrite_agent(llm: BaseChatModel) -> CompiledStateGraph:
         ),
         response_format=ToolStrategy(RewriteResult),
     )
+def init_reranker_model()->CrossEncoder:
+    path=os.getenv("RERANKER_MODEL")
+    reranker=CrossEncoder(local_files_only=True,model_name_or_path=path,max_length=8192)
+    query = "数据库的最新版本"
+    docs = ["MySQL 8.4 版本说明", "PostgreSQL 17 特性", "公司团建通知"]
+
+    pairs = [[query, d] for d in docs]
+    scores = reranker.predict(pairs)  # 逐对打分，返回 float 列表
+
+    ranked = sorted(zip(docs, scores), key=lambda x: -x[1])
+    print(f"测试{ranked}")
+    return reranker
 def init_memory_agent():
     pass

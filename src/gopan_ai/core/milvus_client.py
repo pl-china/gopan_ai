@@ -2,6 +2,8 @@ from pymilvus import AsyncMilvusClient, DataType, Function, FunctionType
 from sentence_transformers import SentenceTransformer
 import asyncio
 import os
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 from gopan_ai.constants import (
     CHAT_SUMMARY_COLLECTION_NAME,
@@ -145,3 +147,12 @@ async def close_milvus_client(client: AsyncMilvusClient) -> None:
     result = client.close()
     if asyncio.iscoroutine(result):
         await result
+
+
+@asynccontextmanager
+async def open_milvus_client() -> AsyncIterator[AsyncMilvusClient]:
+    client = await init_milvus_client()
+    try:
+        yield client
+    finally:
+        await close_milvus_client(client)

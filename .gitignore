@@ -16,5 +16,6 @@ wheels/
 
 # Local vector storage and models
 *.db
-ai_model/
+gte-multilingual-base/
+gte-multilingual-reranker-base/
 .idea

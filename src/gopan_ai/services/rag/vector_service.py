@@ -1,4 +1,4 @@
-from pymilvus import AsyncMilvusClient
+from pymilvus import AsyncMilvusClient, AnnSearchRequest, RRFRanker
 from sentence_transformers import SentenceTransformer
 
 from gopan_ai.constants import (
@@ -63,6 +63,12 @@ class VectorService:
 
     async def query_docs(self,uid,doc:str,size)->list[DocumentChunk]:
         vector=self.encode_query(doc)
-        result=await self.vector_client.search(collection_name=DOCUMENT_COLLECTION_NAME,filter="uid=={uid}",filter_params={"uid":uid},limit=size
-        ,data=[vector],output_fields=["text"])
-        return [ DocumentChunk(id=rs["contentid_uid"],**rs["entity"]) for rs in result[0]]
+        req_vector=AnnSearchRequest(anns_field="vector",data=[vector],filter="uid=={uid}",
+            expr_params={"uid":uid},limit=size,param={"metric_type": "COSINE", "params": {}})
+        req_bm25=AnnSearchRequest(anns_field="text_bm25",data=[doc],filter="uid=={uid}",
+            expr_params={"uid":uid},limit=size,param={"metric_type": "BM25", "params": {}})
+        result=await self.vector_client.hybrid_search(collection_name=DOCUMENT_COLLECTION_NAME,
+            reqs=[req_vector,req_bm25],limit=size,ranker=RRFRanker(),output_fields=["uid","text"]
+        )
+        hits = result[0] if result else []
+        return [ DocumentChunk(id=hit["contentid_uid"],**hit["entity"]) for hit in hits]

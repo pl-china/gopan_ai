@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 import tiktoken
 from prompt_shield import PromptScanner
 from pydantic import UUID7
+from sentence_transformers import CrossEncoder
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from gopan_ai.models.chat_entities import (
@@ -67,12 +68,14 @@ class ChatService:
         scanner: PromptScanner,
         vector_service: VectorService,
         rewrite_agent: CompiledStateGraph,
+        reranker:CrossEncoder
     ):
         self.rewrite_agent = rewrite_agent
         self.llm_chat = llm
         self.pg_sessions = pg_sessions
         self.scanner = scanner
         self.vector_service = vector_service
+        self.reranker=reranker
 
     def _safe_guard(self, chat_req: ChatReq) -> bool:
         result = self.scanner.scan(chat_req.message)
@@ -307,9 +310,41 @@ class ChatService:
 
     def _build_llm_prompt(self, context):
         pass
+    def char_4gram(self,text:str)->set[str]:
+        if not text:
+            return set()
+        if len(text) < 4:
+            return {text}
+        return {text[i:i+3] for i in range(len(text)-3)}
 
-    def _recall_from_rag(self, context):
+    async def _recall_from_rag(self, context):
 
-        document_trunks=self.vector_service.query_docs(context.rewritten_query,size=50)
+        document_chunks=await self.vector_service.query_docs(context.rewritten_query,size=50)
 
+
+        seen: set[str] = set()
+        grams = []
+        chunk_unique=[]
+        for chunk in document_chunks:
+            doc=chunk.text
+            # 精确去重
+            if doc in seen:
+                continue
+            seen.add(doc)
+            # 4gram Jaccard去重
+            left_gram=self.char_4gram(doc)
+            repeat=False
+            for right_gram in grams:
+                score=len(left_gram & right_gram) / len(left_gram | right_gram)
+                if score>=0.95:
+                    repeat=True
+                    break
+            if not repeat:
+                chunk_unique.append(chunk)
+                grams.append(left_gram)
+
+
+        #重新打分
+        pairs = [[context.rewritten_query, d] for d in chunk_unique]
+        self.reranker.predict(pairs)
         pass
