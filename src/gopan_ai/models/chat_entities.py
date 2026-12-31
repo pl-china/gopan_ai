@@ -2,6 +2,8 @@ from typing import Any, Optional
 
 from pydantic import UUID7, BaseModel, ConfigDict
 
+from gopan_ai.models.file_entities import DocumentChunk
+
 
 class ChatReq(BaseModel):
     session_id: Optional[UUID7] = None
@@ -76,5 +78,5 @@ class ChatContext(BaseModel):
     global_instructions: list[UserMemory] = []
     instructions: list[UserMemory] = []
     ordinary_memories: list[UserMemory] = []
-    documents: list[str] = []
+    documents: list[DocumentChunk] = []
     rewritten_query: str | None = None

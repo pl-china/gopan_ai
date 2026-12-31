@@ -5,6 +5,7 @@ import uuid
 from collections.abc import AsyncIterator
 from concurrent.futures import ThreadPoolExecutor
 
+import pysbd
 import tiktoken
 from prompt_shield import PromptScanner
 from pydantic import UUID7
@@ -17,6 +18,7 @@ from gopan_ai.models.chat_entities import (
     ChatContext,
     ChatMessage,
 )
+from gopan_ai.models.file_entities import DocumentChunk
 from gopan_ai.services.rag import vector_service
 from gopan_ai.services.rag.vector_service import VectorService
 from gopan_ai.repositories.chat_repo import (
@@ -317,14 +319,14 @@ class ChatService:
             return {text}
         return {text[i:i+3] for i in range(len(text)-3)}
 
-    async def _recall_from_rag(self, context):
+    async def _recall_from_rag(self, context:ChatContext):
 
-        document_chunks=await self.vector_service.query_docs(context.rewritten_query,size=50)
+        document_chunks=await self.vector_service.query_docs(uid=context.request.uid,doc= context.rewritten_query,size=50)
 
 
         seen: set[str] = set()
         grams = []
-        chunk_unique=[]
+        chunk_unique:list[DocumentChunk]=[]
         for chunk in document_chunks:
             doc=chunk.text
             # 精确去重
@@ -344,7 +346,34 @@ class ChatService:
                 grams.append(left_gram)
 
 
-        #重新打分
+        #文档块重新打分
         pairs = [[context.rewritten_query, d] for d in chunk_unique]
-        self.reranker.predict(pairs)
+        scores=self.reranker.predict(pairs)
+        ranked = sorted(zip(chunk_unique, scores), key=lambda pair: pair[1], reverse=True)
+        top=[ doc for doc,_ in ranked[:10]]
+        #句级压缩
+        segmenter = pysbd.Segmenter(language="zh", clean=False,char_span=True)
+
+        for doc_chunk in top:
+            #拆句
+            spans=segmenter.segment(doc_chunk.text)
+            if not spans:
+                continue
+            pairs = [[context.rewritten_query, span.sent] for span in spans]
+            scores = self.reranker.predict(pairs)
+            #分数排序后取前5的下标
+            top_index = sorted(
+                range(len(spans)),
+                key=lambda i: scores[i],
+                reverse=True,
+            )[:5]
+            #每个下标取前一句+本句+下一句
+            sentence_index:set[int]=set()
+            for index in top_index:
+                start=max(0,index-1)
+                end=min(len(spans),index+2)
+                sentence_index.update(range(start,end))
+
+            #根据排序好的下标从原文中抽出原句和在块中的开始位置和结束位置
+            doc_chunk.compressed_spans=([spans[i] for i in sorted(sentence_index)])
         pass

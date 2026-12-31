@@ -65,10 +65,13 @@ class VectorService:
         vector=self.encode_query(doc)
         req_vector=AnnSearchRequest(anns_field="vector",data=[vector],filter="uid=={uid}",
             expr_params={"uid":uid},limit=size,param={"metric_type": "COSINE", "params": {}})
+
         req_bm25=AnnSearchRequest(anns_field="text_bm25",data=[doc],filter="uid=={uid}",
             expr_params={"uid":uid},limit=size,param={"metric_type": "BM25", "params": {}})
+
         result=await self.vector_client.hybrid_search(collection_name=DOCUMENT_COLLECTION_NAME,
             reqs=[req_vector,req_bm25],limit=size,ranker=RRFRanker(),output_fields=["uid","text"]
         )
+
         hits = result[0] if result else []
         return [ DocumentChunk(id=hit["contentid_uid"],**hit["entity"]) for hit in hits]
